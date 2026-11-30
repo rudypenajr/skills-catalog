@@ -28,3 +28,21 @@ Write release notes in the team's house style. Group by feature/fix.`;
   // 3. body preserved exactly
   assert.match(got!.manifest.body, /Group by feature\/fix\./);
 });
+
+test("SKILL.md body with trailing whitespace round-trips byte-exact", async () => {
+  const c = new Catalog(mkdtempSync(join(tmpdir(), "catalog-")));
+  const skillMarkdown = `---
+name: whitespace-test
+description: Test whitespace preservation.
+---
+Body with trailing spaces.
+And newlines.
+
+`;
+
+  await c.publish(skillMarkdown);
+  const got = await c.getSkill("whitespace-test");
+
+  // the raw skillMarkdown should be byte-exact
+  assert.equal(got!.skillMarkdown, skillMarkdown);
+});

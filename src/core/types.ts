@@ -14,6 +14,7 @@ export interface StoredVersion {
   version: number;
   createdAt: string;
   manifest: Manifest;
+  skillMarkdown: string;
   files: SkillFile[];
   checksums: Record<string, string>;
 }

@@ -52,3 +52,13 @@ test("manifest.json records a checksum per file and for the body", async () => {
   assert.ok(mf.checksums["SKILL.md"]);
   assert.ok(mf.checksums["files/template.md"]);
 });
+
+test("publish rejects a path-traversal file path and writes nothing", async () => {
+  const c = tmpCatalog();
+  await assert.rejects(
+    () => c.publish(md(), [{ path: "../escape.txt", contentBase64: Buffer.from("X").toString("base64") }]),
+    ValidationError,
+  );
+  // nothing created for this skill
+  assert.ok(!existsSync(join((c as any).root, "skills/release-note-draft")));
+});

@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
-import { join } from "node:path";
-import { Manifest, SkillFile, StoredVersion, VersionInfo, SearchHit } from "./types.ts";
+import { join, resolve, sep, isAbsolute } from "node:path";
+import { Manifest, SkillFile, StoredVersion, VersionInfo, SearchHit, ValidationError } from "./types.ts";
 import { parseManifest } from "./validator.ts";
 import { sha256 } from "./checksum.ts";
 
@@ -26,6 +26,15 @@ export class Catalog {
   ): Promise<{ name: string; version: number; createdAt: string }> {
     // 1. Validate FIRST — throws ValidationError before any filesystem mutation.
     const manifest: Manifest = parseManifest(skillMarkdown);
+
+    // reject unsafe supporting-file paths before any filesystem mutation
+    const filesRootNominal = resolve(this.root, "__validate__", "files");
+    for (const f of files) {
+      const abs = resolve(filesRootNominal, f.path);
+      if (isAbsolute(f.path) || (abs !== filesRootNominal && !abs.startsWith(filesRootNominal + sep))) {
+        throw new ValidationError(`Skill rejected: unsafe supporting-file path '${f.path}'.`);
+      }
+    }
 
     // 2. Decide the new version number.
     const prev = await this.currentLatest(manifest.name);
@@ -99,7 +108,7 @@ export class Catalog {
     // used on publish, so body/description are exactly what was stored.
     const manifest = parseManifest(skillMarkdown);
 
-    return { name: meta.name, version: meta.version, createdAt: meta.createdAt, manifest, files, checksums: meta.checksums };
+    return { name: meta.name, version: meta.version, createdAt: meta.createdAt, manifest, skillMarkdown, files, checksums: meta.checksums };
   }
 
   async listVersions(name: string): Promise<{ versions: VersionInfo[]; latest: number } | null> {
