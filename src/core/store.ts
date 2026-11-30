@@ -133,4 +133,32 @@ export class Catalog {
     }
     return out;
   }
+
+  async search(query: string): Promise<SearchHit[]> {
+    const terms = query.toLowerCase().split(/\s+/).filter((t) => t.length >= 2);
+    if (terms.length === 0) return [];
+
+    const skillsRoot = join(this.root, "skills");
+    let names: string[];
+    try {
+      names = (await fs.readdir(skillsRoot, { withFileTypes: true }))
+        .filter((e) => e.isDirectory())
+        .map((e) => e.name);
+    } catch {
+      return []; // nothing published yet
+    }
+
+    const scored: { hit: SearchHit; score: number }[] = [];
+    for (const name of names) {
+      const stored = await this.getSkill(name); // latest
+      if (!stored) continue;
+      const haystack = `${stored.manifest.name} ${stored.manifest.description}`.toLowerCase();
+      const score = terms.reduce((n, t) => (haystack.includes(t) ? n + 1 : n), 0);
+      if (score > 0) {
+        scored.push({ hit: { name: stored.manifest.name, description: stored.manifest.description }, score });
+      }
+    }
+    scored.sort((a, b) => b.score - a.score);
+    return scored.map((s) => s.hit);
+  }
 }
