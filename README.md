@@ -11,7 +11,7 @@ with no manual file handoff. Access is an **MCP server**, so any MCP-capable ass
 ## Install
 ```bash
 npm install
-npm test          # run the full suite (28 tests: unit + round-trip integrity)
+npm test          # run the full suite (30 tests: unit + round-trip integrity)
 npm run typecheck
 ```
 
@@ -19,7 +19,8 @@ npm run typecheck
 ```bash
 npm start         # starts the MCP server on stdio; a client will spawn it for you
 ```
-See `scripts/smoke.md` for the exact command to poke the handshake by hand.
+On its own it waits for a client on stdin — that's expected, not a hang. See
+`scripts/smoke.md` for the exact command to poke the handshake by hand.
 
 ## Wire it to an AI assistant
 Add this server to your MCP client config (example for a stdio client):
@@ -42,10 +43,12 @@ Restart the client; `skills-catalog` and its 4 tools appear.
 2. **Discover (UC-02).** Ask: *"Is there a skill for writing release notes?"*
    → `search_skills` returns `release-note-draft` with its description.
 3. **Retrieve (UC-03).** Ask: *"Get me the release-note-draft skill."*
-   → `get_skill` returns it complete and unchanged.
-4. **Version (UC-04).** Edit the description, publish again, then ask:
-   *"What versions of release-note-draft exist?"* → `list_skill_versions` shows v1 and v2,
-   latest v2; `get_skill` with `version: 1` still returns the original.
+   → `get_skill` returns it complete and unchanged (the raw `SKILL.md` bytes plus
+   supporting files and their recorded checksums).
+4. **Version (UC-04).** Publish `examples/release-note-draft.SKILL.md` again with any change
+   to the description, then ask: *"What versions of release-note-draft exist?"*
+   → `list_skill_versions` shows v1 and v2, latest v2; `get_skill` with `version: 1` still
+   returns the original.
 
 ## How it works
 - **Access layer** — `src/mcp/` — 4 MCP tools (`publish_skill`, `search_skills`,
@@ -64,7 +67,12 @@ Restart the client; `skills-catalog` and its 4 tools appear.
 - **Filesystem, not a DB** — zero external services; the reviewer can `ls catalog-data/`.
 - **Keyword search** — fully satisfies FR-02; semantic search is a named Phase-2 upgrade.
 - **Integrity is tested, not asserted** — `test/roundtrip.test.ts` publishes then retrieves
-  and compares byte-for-byte + checksum.
+  and compares byte-for-byte + checksum. `get_skill` returns the raw stored `SKILL.md` bytes
+  (not a re-serialized copy) alongside the checksums recorded at publish time.
+- **Safe by construction on publish** — supporting-file paths are validated *before any
+  write*: absolute paths and traversal (`../`) are rejected, so a publish can never escape
+  the catalog directory. Combined with staged-then-renamed writes, a rejected or failed
+  publish leaves nothing partial on disk.
 
 ## Deliberately out of scope (per PRD §8)
 Auth/access control and de-duplication. Assumed a trusted developer set.
