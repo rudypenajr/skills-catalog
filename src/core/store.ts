@@ -70,4 +70,67 @@ export class Catalog {
 
     return { name: manifest.name, version, createdAt };
   }
+
+  async getSkill(name: string, version?: number): Promise<StoredVersion | null> {
+    const v = version ?? (await this.currentLatest(name));
+    if (!v) return null;
+    const vdir = join(this.skillDir(name), `v${v}`);
+    let manifestRaw: string;
+    let skillMarkdown: string;
+    try {
+      manifestRaw = await fs.readFile(join(vdir, "manifest.json"), "utf8");
+      skillMarkdown = await fs.readFile(join(vdir, "SKILL.md"), "utf8");
+    } catch {
+      return null; // version dir missing
+    }
+    const meta = JSON.parse(manifestRaw) as {
+      name: string; description: string; version: number; createdAt: string; checksums: Record<string, string>;
+    };
+
+    const files: SkillFile[] = [];
+    const filesDir = join(vdir, "files");
+    const entries = await this.walk(filesDir, filesDir);
+    for (const rel of entries) {
+      const buf = await fs.readFile(join(filesDir, rel));
+      files.push({ path: rel, contentBase64: buf.toString("base64") });
+    }
+
+    // Reconstruct the manifest triple from the stored SKILL.md via the same parse
+    // used on publish, so body/description are exactly what was stored.
+    const manifest = parseManifest(skillMarkdown);
+
+    return { name: meta.name, version: meta.version, createdAt: meta.createdAt, manifest, files, checksums: meta.checksums };
+  }
+
+  async listVersions(name: string): Promise<{ versions: VersionInfo[]; latest: number } | null> {
+    const latest = await this.currentLatest(name);
+    if (!latest) return null;
+    const versions: VersionInfo[] = [];
+    for (let v = 1; v <= latest; v++) {
+      try {
+        const raw = await fs.readFile(join(this.skillDir(name), `v${v}`, "manifest.json"), "utf8");
+        versions.push({ version: v, createdAt: JSON.parse(raw).createdAt });
+      } catch {
+        // skip a gap defensively; append-only means this normally never happens
+      }
+    }
+    return { versions, latest };
+  }
+
+  // Recursively list files under `dir`, returning paths relative to `base`.
+  private async walk(dir: string, base: string): Promise<string[]> {
+    let out: string[] = [];
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return out; // no files/ dir
+    }
+    for (const e of entries) {
+      const full = join(dir, e.name);
+      if (e.isDirectory()) out = out.concat(await this.walk(full, base));
+      else out.push(full.slice(base.length + 1));
+    }
+    return out;
+  }
 }
